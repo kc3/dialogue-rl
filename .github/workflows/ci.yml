@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q
+
+  engine:
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.6.3-devel-ubuntu24.04
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates
+      - uses: actions/checkout@v4
+      - run: cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      # No GPU on GitHub runners: GPU tests report SKIPPED, the build itself is what's checked.
+      - run: ctest --test-dir build --output-on-failure
