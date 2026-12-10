@@ -1,3 +1,10 @@
+# Definitions (§3)
+
+- **State** $[p_i, q_i]$: the previous two turns of the dialogue, encoded together.
+- **Action** $a$: the reply to generate, a token sequence of any length (so the action space is effectively infinite).
+- **Policy** $p_{RL}(a \mid p_i, q_i)$: the seq2seq model's distribution over replies, initialized from the pretrained model.
+- **Reward** $r$: the weighted sum of the three rewards below, observed when a reply is finished.
+
 # Three Rewards Mentioned in the Paper
 
 ## Ease of Answering
@@ -15,6 +22,10 @@ This reward penalizes an agent for repeating itself: it measures how similar the
 $$
 r_2 = -\log \cos\left(h_{p_i}, h_{p_{i+1}}\right) = -\log \frac{h_{p_i} \cdot h_{p_{i+1}}}{\lVert h_{p_i} \rVert \, \lVert h_{p_{i+1}} \rVert}
 $$
+
+**Which model computes $h$:** the paper only says "the encoder". In our build, $h$ comes from the **frozen pretrained (reference) model**, not the policy being trained. If the policy produced its own $h$, it could raise $r_2$ by pushing its representations apart without saying anything new. Our decoder-only transformer has no separate encoder, so $h$ is the mean of the final-layer hidden states over the reply's tokens.
+
+**Numerical edge case:** cosine similarity can be $\le 0$, where $-\log\cos$ is undefined. Implement it as $-\log(\max(\cos, \epsilon))$ with $\epsilon \approx 10^{-6}$, or rescale to $-\log\big((1 + \cos)/2\big)$, which stays in $[0, \infty)$ over the whole range. Decide in week 5 and log the raw cosine as well.
 
 ## Semantic Coherence
 
@@ -69,6 +80,25 @@ $$
 
 where the turn reward $R(a_i, [p_i, q_i])$ is the weighted sum from [Total Reward](#total-reward).
 
+**Weakness of this update:** every turn's log-probability gradient is multiplied by the **same whole-episode return** $\sum_{i=1}^{T} R_i$: no discounting and no per-turn credit. A good reply at turn 4 is pushed down if turn 1 was dull, and a dull reply is pushed up if later turns were good. The estimate is unbiased but very noisy. Two later fixes target exactly this:
+
+- **PPO (week 6):** per-turn advantages $A_i = G_i - V(s_i)$, where $G_i$ is the reward-to-go from turn $i$ and $V$ is a learned value baseline, plus clipping and a KL penalty.
+- **ArCHer (stretch):** an utterance-level critic that learns which turns actually caused the later reward.
+
 ## Multi-Turn Curriculum Learning (4.4)
 
 Start by simulating 2 turns and gradually increase the number of simulated turns, up to a maximum of 5, because the number of candidates to examine grows exponentially with the size of the candidate list. Five candidate responses are generated at each step of the simulation.
+
+# Reward Hacking (revisit in week 17)
+
+Ways a policy could raise each reward without producing better dialogue:
+
+1. **Ease of answering ($r_1$), the most hackable:**
+   - Append a question to every reply: dull answers become unlikely after a question.
+   - Produce dull replies that aren't close to any of the 8 phrases in $\mathbb{S}$ (for example "Whatever you say."). $r_1$ only penalizes the listed ones.
+2. **Information flow ($r_2$):**
+   - Topic jumping: an unrelated reply is maximally dissimilar to the agent's previous turn.
+   - Lag-1 blind spot: $r_2$ only compares the agent's last two turns, so repeating content from two or more turns back goes unpenalized.
+3. **Semantic coherence ($r_3$), harder but not immune:**
+   - Topic jumps are penalized, because the backward model can't predict $q_i$ from an unrelated reply.
+   - **Echoing:** repeating or lightly paraphrasing $q_i$ scores well in both directions. The forward model finds it plausible, and the backward model easily predicts $q_i$ from it. A KL penalty alone won't stop this; check for it in week 17 (for example, the n-gram overlap between $a$ and $q_i$).
