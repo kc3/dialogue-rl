@@ -1,0 +1,24 @@
+# data and model artifacts
+data/
+checkpoints/
+*.bin
+*.pt
+*.safetensors
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# build
+build/
+*.o
+compile_commands.json
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store

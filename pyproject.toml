@@ -1,7 +1,7 @@
 [project]
 name = "dialogue-rl"
 version = "0.1.0"
-description = "Add your description here"
+description = "Li et al. 2016 multi-turn dialogue rewards, rebuilt with PPO + KL and DPO on a C++/CUDA engine"
 readme = "README.md"
 authors = [
     { name = "Kapil Chiravarambath", email = "3487529+kc3@users.noreply.github.com" }
@@ -29,3 +29,19 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/dialogue_rl"]
+strict = true
