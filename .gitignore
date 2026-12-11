@@ -22,3 +22,10 @@ compile_commands.json
 .vscode/
 .idea/
 .DS_Store
+
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+backend.hcl
