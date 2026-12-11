@@ -1,0 +1,4 @@
+# Copy to backend.hcl and fill in the bucket name printed by infra/bootstrap.
+bucket  = "dialogue-rl-tfstate-<account-id>"
+region  = "us-east-1"
+profile = "portfolio"
