@@ -1,16 +1,21 @@
 cmake_minimum_required(VERSION 3.24)
+
+# Must be set before project(): enabling CUDA defines CMAKE_CUDA_ARCHITECTURES
+# from the compiler's default (sm_75 for CUDA 13), which would hide this default.
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  set(CMAKE_CUDA_ARCHITECTURES 89)  # NVIDIA L4 / RTX Ada (sm_89)
+endif()
+
 project(dlrl LANGUAGES CXX CUDA)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES 89)  # NVIDIA L4 (Ada)
-endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(CUDAToolkit REQUIRED)
+# Oldest toolkit in use (local WSL). CI builds with this version; newer 13.x is fine.
+find_package(CUDAToolkit 13.3 REQUIRED)
 
 # Engine library. Kernels and sources are added here as they're written.
 add_library(dlrl STATIC kernels/vector_add.cu)

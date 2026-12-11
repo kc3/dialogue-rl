@@ -24,7 +24,7 @@ jobs:
 
   engine:
     runs-on: ubuntu-latest
-    container: nvidia/cuda:12.6.3-devel-ubuntu24.04
+    container: nvidia/cuda:13.3.1-devel-ubuntu24.04
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates
       - uses: actions/checkout@v4
