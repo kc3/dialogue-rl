@@ -1,3 +1,10 @@
+# Definitions (§3)
+
+- **State** $[p_i, q_i]$: the previous two turns of the dialogue, encoded together.
+- **Action** $a$: the reply to generate, a token sequence of any length (so the action space is effectively infinite).
+- **Policy** $p_{RL}(a \mid p_i, q_i)$: the seq2seq model's distribution over replies, initialized from the pretrained model.
+- **Reward** $r$: the weighted sum of the three rewards below, observed when a reply is finished.
+
 # Three Rewards Mentioned in the Paper
 
 ## Ease of Answering
@@ -15,6 +22,10 @@ This reward penalizes an agent for repeating itself: it measures how similar the
 $$
 r_2 = -\log \cos\left(h_{p_i}, h_{p_{i+1}}\right) = -\log \frac{h_{p_i} \cdot h_{p_{i+1}}}{\lVert h_{p_i} \rVert \, \lVert h_{p_{i+1}} \rVert}
 $$
+
+**Which model computes $h$:** the paper only says "the encoder". In our build, $h$ comes from the **frozen pretrained (reference) model**, not the policy being trained. If the policy produced its own $h$, it could raise $r_2$ by pushing its representations apart without saying anything new. Our decoder-only transformer has no separate encoder, so $h$ is the mean of the final-layer hidden states over the reply's tokens.
+
+**Numerical edge case:** cosine similarity can be $\le 0$, where $-\log\cos$ is undefined. Implement it as $-\log(\max(\cos, \epsilon))$ with $\epsilon \approx 10^{-6}$, or rescale to $-\log\big((1 + \cos)/2\big)$, which stays in $[0, \infty)$ over the whole range. Decide in week 5 and log the raw cosine as well.
 
 ## Semantic Coherence
 
@@ -69,6 +80,67 @@ $$
 
 where the turn reward $R(a_i, [p_i, q_i])$ is the weighted sum from [Total Reward](#total-reward).
 
+**Weakness of this update:** every turn's log-probability gradient is multiplied by the **same whole-episode return** $\sum_{i=1}^{T} R_i$: no discounting and no per-turn credit. A good reply at turn 4 is pushed down if turn 1 was dull, and a dull reply is pushed up if later turns were good. The estimate is unbiased but very noisy. Two later fixes target exactly this:
+
+- **PPO:** per-turn advantages $A_i = G_i - V(s_i)$, where $G_i$ is the reward-to-go from turn $i$ and $V$ is a learned value baseline, plus clipping and a KL penalty.
+- **ArCHer (stretch):** an utterance-level critic that learns which turns actually caused the later reward.
+
+## Worked Example (4.3)
+
+**Setup.** One policy network $p_{RL}$ is shared by both agents: A and B are the same model taking turns. The episode starts from a real message from the dataset. Each turn's state is $[p_i, q_i]$: what this agent said last time, and what the other agent just said.
+
+**One simulated episode ($T = 3$ generated replies).** The starting message is "How old are you?", treated as B's line. Reward values are illustrative, with realistic signs.
+
+| Turn | Speaker | State $[p_i, q_i]$ | Sampled reply $a_i$ | $r_1$ | $r_2$ | $r_3$ | $R_i = .25r_1 + .25r_2 + .5r_3$ |
+|---|---|---|---|---|---|---|---|
+| 1 | A | [—, "How old are you?"] | "I'm 16. Why do you ask?" | 1.2 | 0.4 | 0.6 | **0.70** |
+| 2 | B | ["How old are you?", "I'm 16. Why…?"] | "You look older. Do you drive?" | 1.0 | 0.8 | 0.2 | **0.55** |
+| 3 | A | ["I'm 16. Why…?", "You look older…"] | "I don't know what you're talking about." | −2.0 | 0.6 | −0.4 | **−0.55** |
+
+Where turn 3's rewards come from:
+
+- $r_1 = -2.0$: after "I don't know what you're talking about", the forward model finds the dull replies very likely, so their negative log-likelihood is strongly negative.
+- $r_2 = 0.6$: A's turn-3 reply is fairly different from A's turn-1 reply, so information flow is fine.
+- $r_3 = -0.4$: a weak reply to "Do you drive?", and the backward model struggles to reconstruct that question from it.
+
+**The paper's update.** The episode return is $0.70 + 0.55 - 0.55 = 0.70$, and Eq. 6 multiplies every turn's gradient by it:
+
+$$
+\nabla J \approx 0.70\,\nabla \log p(a_1 \mid s_1) + 0.70\,\nabla \log p(a_2 \mid s_2) + 0.70\,\nabla \log p(a_3 \mid s_3)
+$$
+
+Each $\nabla \log p(a_i \mid s_i)$ is the sum over the reply's tokens of $\nabla \log p(\text{token} \mid \text{earlier tokens}, s_i)$, so the update makes the whole sampled reply more likely in that state, scaled by 0.70.
+
+**The problem.** Turn 3, the dull reply that ends the conversation, gets the same $+0.70$ push as the two good turns, because the episode as a whole was positive. Across many episodes this averages out (a dull reply also lowers the return of the episodes it appears in), so the estimate is unbiased, but it is noisy and needs many more samples.
+
+**Reward-to-go with a baseline (what PPO uses).** Credit each turn only with rewards from itself onward, $G_i$, minus a learned estimate of how well that state usually goes, $V(s_i)$:
+
+| Turn | $G_i$ (reward-to-go) | $V(s_i)$ (illustrative) | Advantage $A_i = G_i - V(s_i)$ | Effect |
+|---|---|---|---|---|
+| 1 | $0.70 + 0.55 - 0.55 = 0.70$ | 0.30 | **+0.40** | Reply made more likely |
+| 2 | $0.55 - 0.55 = 0.00$ | 0.10 | **−0.10** | Roughly neutral |
+| 3 | $-0.55$ | 0.05 | **−0.60** | Dull reply made less likely |
+
+The dull reply is now pushed down within this episode. PPO adds two more pieces: **clipping**, so no single update moves a reply's probability too far, and a **per-token KL penalty** against the pretrained model, so the policy can't drift into ungrammatical text that happens to score well.
+
+**Five candidates and the curriculum.** The paper samples 5 candidate replies per turn, so a simulation branches like a tree: 5, 25, 125, … paths. That exponential growth is why it starts with 2-turn simulations and extends to 5. Our PPO version samples one reply per turn per dialogue and runs many dialogues in parallel, so cost grows linearly with the number of turns.
+
+**What remains (ArCHer).** Reward-to-go still credits earlier turns with later rewards by a fixed rule. ArCHer learns an utterance-level critic of how good a conversation state is, given everything that follows. That lets it judge, for example, that the turn-2 question "Do you drive?" set up the turn-3 failure.
+
 ## Multi-Turn Curriculum Learning (4.4)
 
 Start by simulating 2 turns and gradually increase the number of simulated turns, up to a maximum of 5, because the number of candidates to examine grows exponentially with the size of the candidate list. Five candidate responses are generated at each step of the simulation.
+
+# Reward Hacking (revisit in week 17)
+
+Ways a policy could raise each reward without producing better dialogue:
+
+1. **Ease of answering ($r_1$), the most hackable:**
+   - Append a question to every reply: dull answers become unlikely after a question.
+   - Produce dull replies that aren't close to any of the 8 phrases in $\mathbb{S}$ (for example "Whatever you say."). $r_1$ only penalizes the listed ones.
+2. **Information flow ($r_2$):**
+   - Topic jumping: an unrelated reply is maximally dissimilar to the agent's previous turn.
+   - Lag-1 blind spot: $r_2$ only compares the agent's last two turns, so repeating content from two or more turns back goes unpenalized.
+3. **Semantic coherence ($r_3$), harder but not immune:**
+   - Topic jumps are penalized, because the backward model can't predict $q_i$ from an unrelated reply.
+   - **Echoing:** repeating or lightly paraphrasing $q_i$ scores well in both directions. The forward model finds it plausible, and the backward model easily predicts $q_i$ from it. A KL penalty alone won't stop this; check for it in week 17 (for example, the n-gram overlap between $a$ and $q_i$).
