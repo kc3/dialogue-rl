@@ -82,8 +82,50 @@ where the turn reward $R(a_i, [p_i, q_i])$ is the weighted sum from [Total Rewar
 
 **Weakness of this update:** every turn's log-probability gradient is multiplied by the **same whole-episode return** $\sum_{i=1}^{T} R_i$: no discounting and no per-turn credit. A good reply at turn 4 is pushed down if turn 1 was dull, and a dull reply is pushed up if later turns were good. The estimate is unbiased but very noisy. Two later fixes target exactly this:
 
-- **PPO (week 6):** per-turn advantages $A_i = G_i - V(s_i)$, where $G_i$ is the reward-to-go from turn $i$ and $V$ is a learned value baseline, plus clipping and a KL penalty.
+- **PPO:** per-turn advantages $A_i = G_i - V(s_i)$, where $G_i$ is the reward-to-go from turn $i$ and $V$ is a learned value baseline, plus clipping and a KL penalty.
 - **ArCHer (stretch):** an utterance-level critic that learns which turns actually caused the later reward.
+
+## Worked Example (4.3)
+
+**Setup.** One policy network $p_{RL}$ is shared by both agents: A and B are the same model taking turns. The episode starts from a real message from the dataset. Each turn's state is $[p_i, q_i]$: what this agent said last time, and what the other agent just said.
+
+**One simulated episode ($T = 3$ generated replies).** The starting message is "How old are you?", treated as B's line. Reward values are illustrative, with realistic signs.
+
+| Turn | Speaker | State $[p_i, q_i]$ | Sampled reply $a_i$ | $r_1$ | $r_2$ | $r_3$ | $R_i = .25r_1 + .25r_2 + .5r_3$ |
+|---|---|---|---|---|---|---|---|
+| 1 | A | [—, "How old are you?"] | "I'm 16. Why do you ask?" | 1.2 | 0.4 | 0.6 | **0.70** |
+| 2 | B | ["How old are you?", "I'm 16. Why…?"] | "You look older. Do you drive?" | 1.0 | 0.8 | 0.2 | **0.55** |
+| 3 | A | ["I'm 16. Why…?", "You look older…"] | "I don't know what you're talking about." | −2.0 | 0.6 | −0.4 | **−0.55** |
+
+Where turn 3's rewards come from:
+
+- $r_1 = -2.0$: after "I don't know what you're talking about", the forward model finds the dull replies very likely, so their negative log-likelihood is strongly negative.
+- $r_2 = 0.6$: A's turn-3 reply is fairly different from A's turn-1 reply, so information flow is fine.
+- $r_3 = -0.4$: a weak reply to "Do you drive?", and the backward model struggles to reconstruct that question from it.
+
+**The paper's update.** The episode return is $0.70 + 0.55 - 0.55 = 0.70$, and Eq. 6 multiplies every turn's gradient by it:
+
+$$
+\nabla J \approx 0.70\,\nabla \log p(a_1 \mid s_1) + 0.70\,\nabla \log p(a_2 \mid s_2) + 0.70\,\nabla \log p(a_3 \mid s_3)
+$$
+
+Each $\nabla \log p(a_i \mid s_i)$ is the sum over the reply's tokens of $\nabla \log p(\text{token} \mid \text{earlier tokens}, s_i)$, so the update makes the whole sampled reply more likely in that state, scaled by 0.70.
+
+**The problem.** Turn 3, the dull reply that ends the conversation, gets the same $+0.70$ push as the two good turns, because the episode as a whole was positive. Across many episodes this averages out (a dull reply also lowers the return of the episodes it appears in), so the estimate is unbiased, but it is noisy and needs many more samples.
+
+**Reward-to-go with a baseline (what PPO uses).** Credit each turn only with rewards from itself onward, $G_i$, minus a learned estimate of how well that state usually goes, $V(s_i)$:
+
+| Turn | $G_i$ (reward-to-go) | $V(s_i)$ (illustrative) | Advantage $A_i = G_i - V(s_i)$ | Effect |
+|---|---|---|---|---|
+| 1 | $0.70 + 0.55 - 0.55 = 0.70$ | 0.30 | **+0.40** | Reply made more likely |
+| 2 | $0.55 - 0.55 = 0.00$ | 0.10 | **−0.10** | Roughly neutral |
+| 3 | $-0.55$ | 0.05 | **−0.60** | Dull reply made less likely |
+
+The dull reply is now pushed down within this episode. PPO adds two more pieces: **clipping**, so no single update moves a reply's probability too far, and a **per-token KL penalty** against the pretrained model, so the policy can't drift into ungrammatical text that happens to score well.
+
+**Five candidates and the curriculum.** The paper samples 5 candidate replies per turn, so a simulation branches like a tree: 5, 25, 125, … paths. That exponential growth is why it starts with 2-turn simulations and extends to 5. Our PPO version samples one reply per turn per dialogue and runs many dialogues in parallel, so cost grows linearly with the number of turns.
+
+**What remains (ArCHer).** Reward-to-go still credits earlier turns with later rewards by a fixed rule. ArCHer learns an utterance-level critic of how good a conversation state is, given everything that follows. That lets it judge, for example, that the turn-2 question "Do you drive?" set up the turn-3 failure.
 
 ## Multi-Turn Curriculum Learning (4.4)
 
