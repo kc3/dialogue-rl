@@ -27,7 +27,7 @@ terraform init -backend-config=backend.hcl
 terraform apply
 ```
 
-The first boot installs cmake, ninja, git and uv on top of the AWS Deep Learning Base AMI, which already has the NVIDIA driver and CUDA. It takes a few minutes after the instance shows as running.
+The first boot runs `user_data.sh` on top of the AWS Deep Learning Base AMI, which already has the NVIDIA driver and CUDA. It installs cmake, ninja, git, uv, the tracing tools (`perf`, `bpftrace`, `bpfcc-tools`) and the idle check. It takes a few minutes after the instance shows as running. Later edits to `user_data.sh` or `idle_stop.sh` don't reach an existing box: run them there by hand.
 
 ## Daily use
 
@@ -70,7 +70,13 @@ Every resource is tagged `project = dialogue-rl` (lowercase; tag keys are case-s
 
 - Running: the g6.xlarge on-demand rate (roughly $0.80/hour in us-east-1; check current pricing).
 - Stopped: only the 200 GB gp3 volume (about $16/month).
-- A CloudWatch alarm stops the box after 60 minutes below 5% average CPU. Change it with `idle_stop_minutes` and `idle_cpu_percent`, or set `idle_stop_minutes = 0` to disable it.
+
+### Idle stop
+
+Two independent checks stop a forgotten box:
+
+- **On the box** (`idle_stop.sh`, every minute): stops after 45 minutes with the GPU at 0%, no SSM session (shell or SSH) and a CPU load below 0.5. Log: `journalctl -u devbox-idle-stop`. To pause it until the next boot: `sudo systemctl stop devbox-idle-stop.timer`.
+- **CloudWatch alarm:** stops after 30 minutes below 5% average CPU, **even with a session open**. Change it with `idle_stop_minutes` and `idle_cpu_percent`; `idle_stop_minutes = 0` disables it.
 
 ### Budgets
 

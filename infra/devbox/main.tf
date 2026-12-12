@@ -53,6 +53,13 @@ resource "aws_iam_instance_profile" "devbox" {
   role = aws_iam_role.devbox.name
 }
 
+locals {
+  user_data = templatefile("${path.module}/user_data.sh", {
+    idle_stop_b64         = filebase64("${path.module}/idle_stop.sh")
+    gpu_idle_stop_minutes = var.gpu_idle_stop_minutes
+  })
+}
+
 resource "aws_instance" "devbox" {
   ami                    = data.aws_ssm_parameter.ami.insecure_value
   instance_type          = var.instance_type
@@ -81,7 +88,7 @@ resource "aws_instance" "devbox" {
     }
   }
 
-  user_data = file("${path.module}/user_data.sh")
+  user_data = local.user_data
 
   tags = {
     Name = "dialogue-rl-devbox"
@@ -102,8 +109,8 @@ resource "aws_ec2_tag" "devbox_eni_project" {
 }
 
 # Backstop for a forgotten box: stop it after a stretch of low CPU.
-# CPU only: GPU metrics need the CloudWatch agent. A GPU-bound job still keeps
-# a CPU core busy feeding it, so this rarely stops a running training job.
+# Works from outside the box, so it still fires if idle_stop.sh can't run.
+# CPU only: a GPU-bound job normally keeps a core busy (25% on 4 vCPUs).
 resource "aws_cloudwatch_metric_alarm" "idle_stop" {
   count = var.idle_stop_minutes > 0 ? 1 : 0
 
