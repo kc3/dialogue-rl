@@ -65,6 +65,8 @@ Then `ssh devbox`, or connect to `devbox` from VS Code Remote-SSH. Each connecti
 
 ## Cost
 
+Every resource is tagged `project = dialogue-rl` (lowercase; tag keys are case-sensitive). `project` is active as a cost allocation tag, so Cost Explorer can filter or group by it. New configs should set it in the provider's `default_tags`.
+
 - Running: the g6.xlarge on-demand rate (roughly $0.80/hour in us-east-1; check current pricing).
 - Stopped: only the 200 GB gp3 volume (about $16/month).
 - A CloudWatch alarm stops the box after 60 minutes below 5% average CPU. Change it with `idle_stop_minutes` and `idle_cpu_percent`, or set `idle_stop_minutes = 0` to disable it.
