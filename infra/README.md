@@ -4,6 +4,7 @@ Terraform for the project's AWS resources. Everything uses the `portfolio` SSO p
 
 - `bootstrap/`: the S3 bucket for Terraform state. Applied once, with local state.
 - `devbox/`: the GPU dev box (g6.xlarge, 1x NVIDIA L4), reached through SSM Session Manager with no open ports.
+- `budget/`: cost budgets with email alerts, filtered on `project = dialogue-rl`.
 
 ## Prerequisites
 
@@ -70,5 +71,22 @@ Every resource is tagged `project = dialogue-rl` (lowercase; tag keys are case-s
 - Running: the g6.xlarge on-demand rate (roughly $0.80/hour in us-east-1; check current pricing).
 - Stopped: only the 200 GB gp3 volume (about $16/month).
 - A CloudWatch alarm stops the box after 60 minutes below 5% average CPU. Change it with `idle_stop_minutes` and `idle_cpu_percent`, or set `idle_stop_minutes = 0` to disable it.
+
+### Budgets
+
+| Budget | Limit | Period | Email alerts |
+|---|---|---|---|
+| `dialogue-rl-total` | $500 | 2026-12-10 to 2027-06-30 | 50%, 80%, 100% actual |
+| `dialogue-rl-monthly` | $200 | monthly | 80% actual, 100% forecast |
+
+```bash
+cd infra/budget
+cp backend.hcl.example backend.hcl                  # fill in the bucket name
+cp terraform.tfvars.example terraform.tfvars        # fill in the alert addresses (git-ignored)
+terraform init -backend-config=backend.hcl
+terraform apply
+```
+
+Budgets only send email; they don't stop anything. AWS cost data lags usage by hours, so alerts do too. AWS deletes the total budget after its end date: extend `project_end` if the project runs longer.
 
 `terraform destroy` in `devbox/` deletes the instance and its disk. Push your work first.
