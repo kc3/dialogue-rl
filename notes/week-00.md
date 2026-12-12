@@ -144,3 +144,71 @@ Ways a policy could raise each reward without producing better dialogue:
 3. **Semantic coherence ($r_3$), harder but not immune:**
    - Topic jumps are penalized, because the backward model can't predict $q_i$ from an unrelated reply.
    - **Echoing:** repeating or lightly paraphrasing $q_i$ scores well in both directions. The forward model finds it plausible, and the backward model easily predicts $q_i$ from it. A KL penalty alone won't stop this; check for it in week 17 (for example, the n-gram overlap between $a$ and $q_i$).
+
+# PyTorch Basics (I-6)
+
+## Exercise 1: strides and contiguity
+
+```python
+import torch
+
+t = torch.arange(12).reshape(3, 4)
+tt = t.T
+
+print(t.shape, t.stride(), t.is_contiguous())  # [3, 4] (4, 1) True
+print(tt.shape, tt.stride(), tt.is_contiguous())  # [4, 3] (1, 4) False
+print(t.data_ptr() == tt.data_ptr())  # True: same memory
+```
+
+A tensor is a flat block of memory plus instructions for reading it. The **stride** says how many elements to skip in memory to move one step along each dimension:
+
+```
+memory: 0 1 2 3 4 5 6 7 8 9 10 11
+
+t   stride (4, 1): next row = skip 4, next column = skip 1
+tt  stride (1, 4): next row = skip 1, next column = skip 4
+```
+
+Element `[i, j]` is at position `i * stride[0] + j * stride[1]`. For example, `t[1, 2]` is at 1×4 + 2×1 = 6, and `tt[2, 1]` is at 2×1 + 1×4 = 6, the same element.
+
+So **transposing moves no data; it just swaps the shape and strides**. `tt` isn't contiguous because reading it row by row (0, 4, 8, 1, ...) jumps around in memory.
+
+This matters because `tt.view(12)` raises an error: no single stride can describe that order. `tt.reshape(12)` works by copying, as does `tt.contiguous().view(12)`.
+
+## Exercise 2: calling `.backward()` twice
+
+**Trigger the error:**
+
+```python
+x = torch.tensor([1.0, 2.0, 3.0])
+w = torch.tensor([0.5, 0.5, 0.5], requires_grad=True)
+
+loss = ((w * x) ** 2).sum()
+loss.backward()
+loss.backward()  # RuntimeError
+```
+
+> Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed). Saved intermediate values of the graph are freed when you call .backward() or autograd.grad(). Specify retain_graph=True if you need to backward through the graph a second time...
+
+**Fix it:**
+
+```python
+w.grad = None  # clear the gradient from the first attempt
+loss = ((w * x) ** 2).sum()  # rebuild the graph
+
+loss.backward(retain_graph=True)
+print(w.grad)  # [1., 4., 9.]
+loss.backward()
+print(w.grad)  # [2., 8., 18.]
+```
+
+The second result is doubled because `.backward()` **adds to** `.grad` rather than replacing it. That's also why your training loop calls `optimizer.zero_grad()`.
+
+> The forward pass saves the intermediate values that backward needs. For example, the gradient of `a ** 2` is `2a`, so autograd must keep `a`. These saved tensors can take up a lot of memory. Training normally needs only one backward pass per forward pass, since the next batch builds a new graph, so PyTorch frees them as backward runs. `retain_graph=True` keeps them for another pass, at the cost of holding that memory longer.
+
+**Two common traps**
+
+- **Some graphs don't raise the error:** `(a + 1).sum()` lets you call backward twice, because addition doesn't need any saved values. Use multiplication or powers for this exercise.
+- **`retain_graph=True` is often the wrong fix in real training code:** this error usually means you're accidentally reusing a graph from an earlier iteration, such as an RNN hidden state you forgot to `.detach()`. It's legitimate when you really do need several backward passes, such as two losses sharing one graph. Even then, summing them and calling backward once is usually simpler.
+
+**Self-Check for week 4:** what are the strides of `torch.zeros(2, 3, 4)`, and what do they become after `.permute(2, 0, 1)`?
