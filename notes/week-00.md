@@ -211,4 +211,12 @@ The second result is doubled because `.backward()` **adds to** `.grad` rather th
 - **Some graphs don't raise the error:** `(a + 1).sum()` lets you call backward twice, because addition doesn't need any saved values. Use multiplication or powers for this exercise.
 - **`retain_graph=True` is often the wrong fix in real training code:** this error usually means you're accidentally reusing a graph from an earlier iteration, such as an RNN hidden state you forgot to `.detach()`. It's legitimate when you really do need several backward passes, such as two losses sharing one graph. Even then, summing them and calling backward once is usually simpler.
 
+## Check: the autograd graph
+
+**What graph does `requires_grad` plus `.backward()` build, and when is it freed?**
+
+The forward pass builds the graph. Its nodes are Function objects, and each result tensor's `grad_fn` points to the node that created it. `.backward()` walks the graph in reverse, and the gradients end up in `.grad` of the leaf tensors that have `requires_grad=True`. The graph's saved values are freed as backward runs, unless `retain_graph=True`.
+
+In Exercise 2, `w` and `x` are both leaves, but only `w` gets a gradient. `x.grad` stays `None` because `x` doesn't require gradients.
+
 **Self-Check for week 4:** what are the strides of `torch.zeros(2, 3, 4)`, and what do they become after `.permute(2, 0, 1)`?
