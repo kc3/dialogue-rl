@@ -22,9 +22,11 @@ notes/  results/   Weekly notes, generated results
 ```bash
 uv sync
 uv run pre-commit install
-uv run pytest
-cmake -S engine -B build -G Ninja && cmake --build build && ctest --test-dir build
+make test          # Python tests (uv run pytest)
+make test-engine   # build engine/ into build/ and run ctest; GPU tests skip without a GPU
 ```
+
+`make test-engine` uses Ninja if it's installed, otherwise Make. It configures `build/` only the first time; delete `build/` to reconfigure.
 
 ## License
 
