@@ -72,6 +72,13 @@ resource "aws_instance" "devbox" {
     volume_size           = var.root_volume_gb
     encrypted             = true
     delete_on_termination = true
+
+    # Set explicitly: changes to the provider's default_tags don't reliably
+    # reach the root volume, and it's what bills while the box is stopped.
+    tags = {
+      Name    = "dialogue-rl-devbox-root"
+      project = "dialogue-rl"
+    }
   }
 
   user_data = file("${path.module}/user_data.sh")
@@ -84,6 +91,14 @@ resource "aws_instance" "devbox" {
     # A newer AMI or edited user data must not replace the box and wipe its disk.
     ignore_changes = [ami, user_data]
   }
+}
+
+# AWS creates the primary network interface with the instance, so default_tags
+# miss it. Public IPv4 charges are billed against it.
+resource "aws_ec2_tag" "devbox_eni_project" {
+  resource_id = aws_instance.devbox.primary_network_interface_id
+  key         = "project"
+  value       = "dialogue-rl"
 }
 
 # Backstop for a forgotten box: stop it after a stretch of low CPU.

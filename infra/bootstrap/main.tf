@@ -17,7 +17,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project   = "dialogue-rl"
+      project   = "dialogue-rl"
       ManagedBy = "terraform"
     }
   }
