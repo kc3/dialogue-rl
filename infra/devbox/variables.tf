@@ -36,10 +36,16 @@ variable "ami_ssm_parameter" {
 variable "idle_stop_minutes" {
   description = "Stop the box after this many minutes with average CPU below idle_cpu_percent. 0 disables the alarm."
   type        = number
-  default     = 60
+  default     = 30
 }
 
 variable "idle_cpu_percent" {
   type    = number
   default = 5
+}
+
+variable "gpu_idle_stop_minutes" {
+  description = "On-box check: stop after this many minutes with an idle GPU, no SSM session and low CPU load."
+  type        = number
+  default     = 45
 }
